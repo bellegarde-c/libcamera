@@ -30,9 +30,13 @@ struct SensorCfaLayout {
 
 /*
  * Phase detection autofocus pixels the sensor leaves in its output, at fixed
- * positions within a tile that repeats over the frame. They have a different
- * sensitivity than their neighbours of the same colour and show as a grid of
- * dots unless they are replaced.
+ * positions within a tile that repeats over the frame. Their response differs
+ * from that of their neighbours of the same colour, by an amount that depends
+ * on the light and on the focus, and they show as a grid of dots unless they
+ * are replaced.
+ *
+ * Any two of them must lie at least four pixels apart, counting columns plus
+ * rows, and no more than two may lie within two pixels of any position.
  */
 struct SensorPdafPixels {
 	/* Sensor output size the pattern was measured at. */
@@ -51,11 +55,15 @@ struct SensorPdafPixels {
 inline SensorPdafPixels sensorPdafPixels(std::string_view model)
 {
 	/*
-	 * Measured on raw frames of flat scenes: two pixels per 8x16 tile,
-	 * both on the same colour, 1.36 times as bright as their neighbours.
+	 * Measured on raw frames: four blue pixels per 8x16 tile, the left and
+	 * right halves of two pairs. On an evenly lit, defocused scene the
+	 * pixels at (5, 9) and (1, 13) are 1.36 times as bright as their
+	 * neighbours and the two others nearly normal, but all four stand out
+	 * in dark frames, and by a factor of two under a lamp.
 	 */
 	if (model == "imx376")
-		return { { 2592, 1940 }, { 8, 16 }, { { 5, 9 }, { 1, 13 } } };
+		return { { 2592, 1940 }, { 8, 16 },
+			 { { 1, 1 }, { 5, 5 }, { 5, 9 }, { 1, 13 } } };
 
 	return {};
 }

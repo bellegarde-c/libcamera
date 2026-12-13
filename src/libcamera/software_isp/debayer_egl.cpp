@@ -175,19 +175,20 @@ int DebayerEGL::initBayerShaders(PixelFormat inputFormat, PixelFormat outputForm
 	 */
 	if (!quadBayer_ && pdafPixels_.appliesTo(Size(width_, height_))) {
 		/*
-		 * PDAF_FIND(phase, tap) sets tap to the offset from the centre
-		 * pixel, at the given phase within the tile, of an autofocus
-		 * pixel within two pixels of it.
+		 * PDAF_FIND(phase, tap, tap2) sets tap, and tap2 when there are
+		 * two, to the offset from the pixel at the given phase within
+		 * the tile to an autofocus pixel within two pixels of it.
 		 */
 		std::ostringstream tile, find;
 		tile << "#define PDAF_TILE vec2(" << pdafPixels_.tile.width
 		     << ".0, " << pdafPixels_.tile.height << ".0)";
-		find << "#define PDAF_FIND(phase, tap) { vec2 pdaf_d;";
+		find << "#define PDAF_FIND(phase, tap, tap2) { vec2 pdaf_d;";
 		for (const Point &p : pdafPixels_.pixels)
 			find << " pdaf_d = vec2(" << p.x << ".0, " << p.y
 			     << ".0) - (phase);"
 			     << " pdaf_d -= PDAF_TILE * floor(pdaf_d / PDAF_TILE + 0.5);"
-			     << " if (abs(pdaf_d.x) + abs(pdaf_d.y) <= 2.0) tap = pdaf_d;";
+			     << " if (abs(pdaf_d.x) + abs(pdaf_d.y) <= 2.0)"
+			     << " { tap2 = tap; tap = pdaf_d; }";
 		find << " }";
 		egl_.pushEnv(shaderEnv, tile.str().c_str());
 		egl_.pushEnv(shaderEnv, find.str().c_str());

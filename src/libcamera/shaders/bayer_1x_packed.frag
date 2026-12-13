@@ -152,6 +152,33 @@ float fetch_pixel(vec2 pixel)
 	return packed_value(p.x, p.y);
 }
 
+#if defined(PDAF_TILE)
+/*
+ * Replacement for the autofocus pixel at p: the mean of its four neighbours
+ * of the same colour, two pixels away. At the image borders the neighbour on
+ * the inside counts twice, as mirroring would give the pixel itself.
+ */
+float pdaf_mean(vec2 p)
+{
+	vec2 last = tex_size - vec2(1.0);
+	vec2 before = p + vec2(p.x < 2.0 ? 2.0 : -2.0, p.y < 2.0 ? 2.0 : -2.0);
+	vec2 after = p + vec2(p.x + 2.0 > last.x ? -2.0 : 2.0,
+			      p.y + 2.0 > last.y ? -2.0 : 2.0);
+	return 0.25 * (fetch_pixel(vec2(before.x, p.y)) +
+		       fetch_pixel(vec2(after.x, p.y)) +
+		       fetch_pixel(vec2(p.x, before.y)) +
+		       fetch_pixel(vec2(p.x, after.y)));
+}
+
+/* The pixel, or the replacement value of the autofocus pixel it is. */
+float fetch_replaced(vec2 pixel, vec2 pdaf, float value, vec2 pdaf2, float value2)
+{
+	vec2 p = vec2(mirror(pixel.x, tex_size.x - 1.0),
+		      mirror(pixel.y, tex_size.y - 1.0));
+	return p == pdaf ? value : (p == pdaf2 ? value2 : packed_value(p.x, p.y));
+}
+#endif
+
 #endif
 
 #if !defined (QUAD_BAYER)
@@ -298,22 +325,24 @@ void main(void)
 #if defined(PDAF_TILE)
 	/*
 	 * Autofocus pixels of the sensor are replaced by the mean of their four
-	 * neighbours of the same colour. They lie at least four pixels apart,
-	 * so at most one of them is among the taps below, all within two
-	 * pixels of the centre: find it once here rather than testing every
-	 * fetch, which costs a branch around each texture read.
+	 * neighbours of the same colour. At most two of them are among the taps
+	 * below, all within two pixels of the centre: find them once here
+	 * rather than testing every fetch, which costs a branch around each
+	 * texture read. The taps are compared by the pixel they read, as
+	 * beyond the image borders they are mirrored back onto it.
 	 */
 	vec2 pdaf_tap = vec2(99.0);
-	PDAF_FIND(mod(center_pixel, PDAF_TILE), pdaf_tap)
+	vec2 pdaf_tap2 = vec2(99.0);
+	PDAF_FIND(mod(center_pixel, PDAF_TILE), pdaf_tap, pdaf_tap2)
+	vec2 pdaf_pixel = center_pixel + pdaf_tap;
+	vec2 pdaf_pixel2 = center_pixel + pdaf_tap2;
 	float pdaf_value = 0.0;
-	if (pdaf_tap.x < 99.0) {
-		vec2 p = center_pixel + pdaf_tap;
-		pdaf_value = 0.25 * (fetch_pixel(p + vec2(-2.0, 0.0)) +
-				     fetch_pixel(p + vec2(2.0, 0.0)) +
-				     fetch_pixel(p + vec2(0.0, -2.0)) +
-				     fetch_pixel(p + vec2(0.0, 2.0)));
-	}
-	#define fetch(x, y) (vec2(x, y) == pdaf_tap ? pdaf_value : fetch_pixel(center_pixel + vec2(x, y)))
+	float pdaf_value2 = 0.0;
+	if (pdaf_tap.x < 99.0)
+		pdaf_value = pdaf_mean(pdaf_pixel);
+	if (pdaf_tap2.x < 99.0)
+		pdaf_value2 = pdaf_mean(pdaf_pixel2);
+	#define fetch(x, y) fetch_replaced(center_pixel + vec2(x, y), pdaf_pixel, pdaf_value, pdaf_pixel2, pdaf_value2)
 #else
 	#define fetch(x, y) fetch_pixel(center_pixel + vec2(x, y))
 #endif
